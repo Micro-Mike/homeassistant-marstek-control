@@ -1,0 +1,41 @@
+alias: Leistungsdifferenz Shelly PM Mini vs Pro 3EM
+description: >
+  Berechnet bei jeder Änderung von sensor.shelly_pro_3em_gesamtleistung_echtzeit
+  die Differenz (PM Mini - Pro 3EM) und schaltet einen Helfer basierend auf dem
+  Ergebnis. Beim Wechsel auf AUS wird eine 5-Sekunden-Sperre gestartet, die bei
+  jedem erneuten AUS-Ergebnis zurückgesetzt wird. Erst nach Ablauf der Sperre
+  darf wieder auf EIN geschaltet werden.
+triggers:
+  - entity_id: sensor.shelly_pro_3em_gesamtleistung_echtzeit
+    trigger: state
+conditions:
+  - condition: template
+    value_template: >
+      {{ states('sensor.shelly_pm_mini_gesamtleistung_echtzeit') not in
+      ['unknown','unavailable',None]
+         and states('sensor.shelly_pro_3em_gesamtleistung_echtzeit') not in ['unknown','unavailable',None] }}
+actions:
+  - variables:
+      pm_mini: "{{ states('sensor.shelly_pm_mini_gesamtleistung_echtzeit') | float }}"
+      pro_3em: "{{ states('sensor.shelly_pro_3em_gesamtleistung_echtzeit') | float }}"
+      differenz: "{{ pm_mini - pro_3em }}"
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ differenz >= 30 }}"
+          - condition: template
+            value_template: "{{ states('timer.leistungsdifferenz_sperre') != 'active' }}"
+        sequence:
+          - target:
+              entity_id: input_boolean.leistungsdifferenz_schalter
+            action: input_boolean.turn_on
+    default:
+      - target:
+          entity_id: input_boolean.leistungsdifferenz_schalter
+        action: input_boolean.turn_off
+      - target:
+          entity_id: timer.leistungsdifferenz_sperre
+        action: timer.start
+        data:
+          duration: "00:00:05"
+mode: single

@@ -1,0 +1,74 @@
+alias: Marstek - Zustandssteuerung
+description: >-
+  Prüft alle 5 Min das Ladefenster, den SOC und den Preis. Lädt genau 1x täglich
+  bis 100% SoC.
+triggers:
+  - entity_id: sensor.epex_spot_data_total_price
+    trigger: state
+  - entity_id: sensor.marstek_venuse_3_0_state_of_charge
+    trigger: state
+  - minutes: /5
+    trigger: time_pattern
+actions:
+  - variables:
+      current_price: "{{ states('sensor.epex_spot_data_total_price') | float(0) * 100 }}"
+      threshold_price: "{{ states('input_number.marstek_grenzpreis') | float(99) }}"
+      soc: "{{ states('sensor.marstek_venuse_3_0_state_of_charge') | float(0) }}"
+      ladung_erledigt: "{{ is_state('input_boolean.marstek_ladung_erledigt', 'on') }}"
+      currently_charging: "{{ is_state('input_select.marstek_modus', 'Zwangsladen') }}"
+      win_start: >-
+        {{ state_attr('input_datetime.marstek_ladefenster_start', 'timestamp') |
+        float(0) }}
+      win_end: >-
+        {{ state_attr('input_datetime.marstek_ladefenster_ende', 'timestamp') |
+        float(0) }}
+      now_ts: "{{ as_timestamp(now()) }}"
+      needed_seconds: "{{ (2.0 * (1.0 - (soc / 100.0)) * 3600) | round(0) }}"
+      excess_seconds: "{{ [0, 7200 - needed_seconds] | max }}"
+      adjusted_start: "{{ win_start + (excess_seconds / 2) | round(0) }}"
+      fenster_laeuft: "{{ now_ts >= adjusted_start and now_ts < win_end }}"
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ soc >= 100 and not ladung_erledigt }}"
+        sequence:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.marstek_ladung_erledigt
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.marstek_modus
+            data:
+              option: Nur Laden
+      - conditions:
+          - condition: template
+            value_template: "{{ currently_charging and not ladung_erledigt and soc < 100 }}"
+        sequence: []
+      - conditions:
+          - condition: template
+            value_template: "{{ fenster_laeuft and not ladung_erledigt and soc < 100 }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.marstek_modus
+            data:
+              option: Zwangsladen
+      - conditions:
+          - condition: template
+            value_template: "{{ current_price < threshold_price }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.marstek_modus
+            data:
+              option: Nur Laden
+      - conditions:
+          - condition: template
+            value_template: "{{ current_price >= threshold_price }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.marstek_modus
+            data:
+              option: Nulleinspeisung
+mode: single

@@ -1,0 +1,41 @@
+- sensor:
+    - name: "Marstek Virtual CT"
+      unique_id: "marstek_virtual_ct_power"
+      unit_of_measurement: "W"
+      device_class: "power"
+      state_class: "measurement"
+      state: >
+        {% set real_power = states('sensor.shelly_pro_3em_gesamtleistung_echtzeit') | float(0) %}
+        {% set battery_power = states('sensor.shelly_pm_mini_gesamtleistung_echtzeit') | float(0) %}
+        {% set mode = states('input_select.marstek_modus') %}
+        {% set charge_power = states('input_number.marstek_ladewert') | float(2500) | abs %}
+        {# Berechnet, wie viele Sekunden der ausgewählte Modus bereits aktiv ist #}
+        {% set mode_last_changed = states.input_select.marstek_modus.last_changed %}
+        {% set mode_age = (now() - mode_last_changed).total_seconds() if mode_last_changed else 999 %}
+        {% if mode == 'Idle' %}
+          {# Immer auf 0 W einpendeln #}
+          {{ battery_power }}
+        {% elif mode == 'Zwangsladen' %}
+          {% if mode_age < 5 %}
+            {# Schritt 1 (erste 5 Sek.): Erst auf 0 W bremsen #}
+            {{ battery_power }}
+          {% else %}
+            {# Schritt 2 (nach 5 Sek.): Zwangsladen aktivieren #}
+            {{ battery_power - charge_power }}
+          {% endif %}
+        {% elif mode == 'Nur Laden' %}
+          {% if mode_age < 5 %}
+            {# Erst auf 0 W einpendeln (PM Mini Wert) #}
+            {{ battery_power }}
+          {% else %}
+            {# Danach abhängig vom Schalter: EIN = Pro 3EM, AUS = PM Mini #}
+            {% if is_state('input_boolean.leistungsdifferenz_schalter', 'on') %}
+              {{ real_power }}
+            {% else %}
+              {{ battery_power }}
+            {% endif %}
+          {% endif %}
+        {% else %}
+          {# Standard: Nulleinspeisung (1:1 Echtzeit-Wert vom Pro 3EM) #}
+          {{ real_power }}
+        {% endif %}

@@ -1,0 +1,4 @@
+timer:
+  leistungsdifferenz_sperre:
+    duration: "00:00:05"
+    restore: true

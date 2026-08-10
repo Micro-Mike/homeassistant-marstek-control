@@ -1,0 +1,35 @@
+alias: Marstek - Ladefenster & Grenzpreis berechnen
+description: Ermittelt das günstigste 2h-Ladefenster und den Mindest-Entladepreis
+triggers:
+  - at: "20:00:00"
+    trigger: time
+actions:
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.marstek_ladung_erledigt
+  - action: epex_spot.get_lowest_price_interval
+    data:
+      earliest_start_post: 0
+      duration: "02:00:00"
+    response_variable: lowest
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.marstek_grenzpreis
+    data:
+      value: >-
+        {{ ((lowest.total_price_per_kwh * 100 / eta) +
+        states('input_number.marstek_verschleiss_ct_kwh') | float(4)) | round(2)
+        }}
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.marstek_ladefenster_start
+    data:
+      datetime: "{{ as_datetime(lowest.start).strftime('%Y-%m-%d %H:%M:%S') }}"
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.marstek_ladefenster_ende
+    data:
+      datetime: "{{ as_datetime(lowest.end).strftime('%Y-%m-%d %H:%M:%S') }}"
+variables:
+  eta: "{{ states('input_number.marstek_wirkungsgrad') | float(0.85) }}"
+mode: single
